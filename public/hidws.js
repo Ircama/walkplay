@@ -411,6 +411,19 @@
   // device is connected). Set it before the app bundle renders.
   window.__wpConnMode = state.mode;
 
+  /* Optional access control helpers (hidws >= 1.3.0). */
+  function authSummary() {
+    if (state.authToken) return 'token set';
+    if (state.authUser && state.authPassword) return 'user set';
+    return 'no auth';
+  }
+  function persistAuth() {
+    try { localStorage.setItem(REMOTE_TOKEN_KEY, state.authToken); } catch (e) {}
+    try { localStorage.setItem(REMOTE_USER_KEY, state.authUser); } catch (e) {}
+    try { localStorage.setItem(REMOTE_PASSWORD_KEY, state.authPassword); } catch (e) {}
+  }
+  function saveAuthFromInputs() { persistAuth(); }
+
   function setMode(mode) {
     state.mode = mode === 'remote' ? 'remote' : 'local';
     try { localStorage.setItem(CONN_MODE_KEY, state.mode); } catch (e) {}
@@ -591,28 +604,22 @@
     urlRow.appendChild(urlInput);
     urlRow.appendChild(listBtn);
 
-    /* Optional access control (hidws >= 1.3.0): token, or user+password. */
+    /* Optional access control (hidws >= 1.3.0): token, or user+password.
+     * A single "Auth" button (in the remote backend row) opens a small
+     * dialog where the three values can be edited and saved, so they don't
+     * clutter the row. */
     var authRow = makeElement('div', { class: 'wp-hidws-row' }, '');
-    var tokenInput = makeElement('input', { type: 'password', class: 'wp-hidws-token', spellcheck: 'false', placeholder: 'Token (optional)' }, '');
-    tokenInput.value = state.authToken;
-    var userInput = makeElement('input', { type: 'text', class: 'wp-hidws-user', spellcheck: 'false', placeholder: 'User (optional)' }, '');
-    userInput.value = state.authUser;
-    var passInput = makeElement('input', { type: 'password', class: 'wp-hidws-pass', spellcheck: 'false', placeholder: 'Password (optional)' }, '');
-    passInput.value = state.authPassword;
-    authRow.appendChild(tokenInput);
-    authRow.appendChild(userInput);
-    authRow.appendChild(passInput);
-    function saveAuthFromInputs() {
-      state.authToken = (tokenInput.value || '').trim();
-      state.authUser = (userInput.value || '').trim();
-      state.authPassword = passInput.value || '';
-      try { localStorage.setItem(REMOTE_TOKEN_KEY, state.authToken); } catch (e) {}
-      try { localStorage.setItem(REMOTE_USER_KEY, state.authUser); } catch (e) {}
-      try { localStorage.setItem(REMOTE_PASSWORD_KEY, state.authPassword); } catch (e) {}
-    }
-    tokenInput.addEventListener('change', saveAuthFromInputs);
-    userInput.addEventListener('change', saveAuthFromInputs);
-    passInput.addEventListener('change', saveAuthFromInputs);
+    var authBtn = makeElement('button', { type: 'button', class: 'wp-hidws-btn wp-hidws-authbtn' }, 'Auth');
+    var authHint = makeElement('span', { class: 'wp-hidws-authhint' }, '');
+    authHint.textContent = authSummary();
+    authRow.appendChild(authBtn);
+    authRow.appendChild(authHint);
+    authBtn.addEventListener('click', function () {
+      if (ui && ui.authOverlay) {
+        ui.authOverlay.classList.add('wp-hidws-open');
+        if (ui.authTokenInput) ui.authTokenInput.focus();
+      }
+    });
 
     var selRow = makeElement('div', { class: 'wp-hidws-row' }, '');
     var sel = makeElement('select', { class: 'wp-hidws-select' }, '');
@@ -624,6 +631,7 @@
     var disconnectBtn = makeElement('button', { type: 'button', class: 'wp-hidws-btn wp-hidws-disconnect', style: 'display:none' }, 'Disconnect');
 
     cfg.appendChild(urlRow);
+    cfg.appendChild(authRow);
     cfg.appendChild(selRow);
     cfg.appendChild(statusEl);
     cfg.appendChild(connectBtn);
@@ -638,6 +646,7 @@
       closeBtn: closeBtn,
       localRadio: localRadio,
       remoteRadio: remoteRadio,
+      authHint: authHint,
       cfg: cfg,
       urlInput: urlInput,
       listBtn: listBtn,
@@ -795,6 +804,47 @@
     });
     closeBtn.addEventListener('click', function () { setLogOpen(false); });
     overlay.addEventListener('click', function (e) { if (e.target === overlay) setLogOpen(false); });
+  }
+
+  function buildAuthDialog() {
+    var overlay = makeElement('div', { id: 'wp-hidws-auth-overlay' }, '');
+
+    var modal = makeElement('div', { class: 'wp-hidws-auth-modal' }, '');
+    var title = makeElement('div', { class: 'wp-hidws-auth-title' }, 'Remote authentication');
+    var t = makeElement('input', { type: 'password', class: 'wp-hidws-token', spellcheck: 'false', placeholder: 'Token (optional)' }, '');
+    t.value = state.authToken;
+    var u = makeElement('input', { type: 'text', class: 'wp-hidws-user', spellcheck: 'false', placeholder: 'User (optional)' }, '');
+    u.value = state.authUser;
+    var p = makeElement('input', { type: 'password', class: 'wp-hidws-pass', spellcheck: 'false', placeholder: 'Password (optional)' }, '');
+    p.value = state.authPassword;
+    var actions = makeElement('div', { class: 'wp-hidws-auth-actions' }, '');
+    var cancel = makeElement('button', { type: 'button', class: 'wp-hidws-btn wp-hidws-auth-cancel' }, 'Cancel');
+    var save = makeElement('button', { type: 'button', class: 'wp-hidws-btn wp-hidws-auth-save' }, 'Save');
+    actions.appendChild(cancel);
+    actions.appendChild(save);
+    modal.appendChild(title);
+    modal.appendChild(t);
+    modal.appendChild(u);
+    modal.appendChild(p);
+    modal.appendChild(actions);
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+
+    ui = ui || {};
+    Object.assign(ui, { authOverlay: overlay, authTokenInput: t, authUserInput: u, authPassInput: p });
+
+    function close() { overlay.classList.remove('wp-hidws-open'); }
+    cancel.addEventListener('click', close);
+    save.addEventListener('click', function () {
+      state.authToken = (t.value || '').trim();
+      state.authUser = (u.value || '').trim();
+      state.authPassword = p.value || '';
+      persistAuth();
+      if (ui && ui.authHint) ui.authHint.textContent = authSummary();
+      close();
+    });
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && overlay.classList.contains('wp-hidws-open')) close(); });
   }
 
   function renderLog() {
@@ -1214,9 +1264,15 @@
     '.wp-hidws-row { display:flex !important; gap:6px !important; align-items:center !important; }',
     '.wp-hidws-url { flex:1 !important; min-width:0 !important; height:30px !important; border:1px solid #3a3a3a !important; border-radius:6px !important; background:#141414 !important; color:#e5eaf3 !important; padding:0 8px !important; font-size:12px !important; }',
     '.wp-hidws-token, .wp-hidws-user, .wp-hidws-pass { height:30px !important; border:1px solid #3a3a3a !important; border-radius:6px !important; background:#141414 !important; color:#e5eaf3 !important; padding:0 8px !important; font-size:12px !important; }',
-    '.wp-hidws-token { flex:1.3 !important; min-width:110px !important; }',
-    '.wp-hidws-user { flex:0.8 !important; min-width:80px !important; }',
-    '.wp-hidws-pass { flex:1.3 !important; min-width:110px !important; }',
+    '.wp-hidws-authbtn { flex:none !important; }',
+    '.wp-hidws-authhint { font-size:11px !important; color:#909399 !important; white-space:nowrap !important; }',
+    '#wp-hidws-auth-overlay { position:fixed !important; inset:0 !important; z-index:2147483004 !important; background:rgba(0,0,0,.6) !important; display:none; align-items:center !important; justify-content:center !important; padding:24px !important; }',
+    '#wp-hidws-auth-overlay.wp-hidws-open { display:flex; }',
+    '.wp-hidws-auth-modal { display:flex !important; flex-direction:column !important; gap:10px !important; width:min(340px, 100%) !important; background:#1f1f1f !important; color:#e5eaf3 !important; border:1px solid #3a3a3a !important; border-radius:10px !important; padding:16px !important; box-shadow:0 10px 30px rgba(0,0,0,.5) !important; }',
+    '.wp-hidws-auth-title { font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif !important; }',
+    '.wp-hidws-auth-modal .wp-hidws-token, .wp-hidws-auth-modal .wp-hidws-user, .wp-hidws-auth-modal .wp-hidws-pass { flex:none !important; width:100% !important; min-width:0 !important; }',
+    '.wp-hidws-auth-actions { display:flex !important; justify-content:flex-end !important; gap:8px !important; }',
+    '.wp-hidws-auth-save { background:#1668dc !important; color:#fff !important; }',
     '.wp-hidws-select { flex:1 !important; min-width:0 !important; height:30px !important; border:1px solid #3a3a3a !important; border-radius:6px !important; background:#141414 !important; color:#e5eaf3 !important; padding:0 6px !important; font-size:12px !important; }',
     '.wp-hidws-btn { height:30px !important; padding:0 12px !important; border-radius:6px !important; border:none !important; font:600 12px/1 system-ui,sans-serif !important; cursor:pointer !important; }',
     '.wp-hidws-list { background:#2b2b2b !important; color:#e5eaf3 !important; border:1px solid #3a3a3a !important; }',
@@ -1291,6 +1347,7 @@
     started = true;
     buildPanel();
     buildLogModal();
+    buildAuthDialog();
     ensureFloatingFallback();
     ensureTopBarButtons();
     observeCompanyNameReplacements();
