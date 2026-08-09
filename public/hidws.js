@@ -51,6 +51,9 @@
    * ------------------------------------------------------------------ */
   var CONN_MODE_KEY = 'walkplay_conn_mode';        // 'local' | 'remote'
   var REMOTE_URL_KEY = 'walkplay_remote_url';
+  var REMOTE_TOKEN_KEY = 'walkplay_remote_token';
+  var REMOTE_USER_KEY = 'walkplay_remote_user';
+  var REMOTE_PASSWORD_KEY = 'walkplay_remote_password';
   var DEFAULT_REMOTE_URL = 'ws://localhost:9001';
   var STRIP_INPUT_REPORT_ID = true;                // match WebHID inputreport data
   var OPEN_TIMEOUT_MS = 5000;
@@ -293,16 +296,43 @@
     return 'WebSocket connection failed for "' + url + '". Is the hidws backend running and reachable?';
   }
 
+  // Optional access control (hidws >= 1.3.0): if credentials are configured,
+  // send {"cmd":"auth",...} right after connect and wait for auth_ok before
+  // the real command. Returns null when no credentials are set.
+  function remoteAuthCommand() {
+    if (state.authToken) return { cmd: 'auth', token: state.authToken };
+    if (state.authUser && state.authPassword) return { cmd: 'auth', user: state.authUser, password: state.authPassword };
+    return null;
+  }
+
+  function authFailureMessage(msg) {
+    var m = msg && msg.message;
+    if (/not authenticated|auth failed/i.test(m || '')) {
+      return 'Authentication failed — check the token / user / password in the hidws panel (hidws access control is enabled).';
+    }
+    return m || 'Authentication failed';
+  }
+
   function listRemoteDevices(url) {
     return new Promise(function (resolve, reject) {
-      var ws;
+      var ws, pendingAuth = false;
       try { ws = new WebSocket(url); } catch (e) { reject(new Error(friendlyWsError(e, url))); return; }
       var timeout = setTimeout(function () { try { ws.close(); } catch (e) {} reject(new Error('Connection timeout')); }, OPEN_TIMEOUT_MS);
 
-      ws.onopen = function () { clearTimeout(timeout); remoteSendJson(ws, { cmd: 'list' }); };
+      ws.onopen = function () {
+        clearTimeout(timeout);
+        var auth = remoteAuthCommand();
+        if (auth) { pendingAuth = true; remoteSendJson(ws, auth); }
+        else remoteSendJson(ws, { cmd: 'list' });
+      };
       ws.onmessage = function (ev) {
         try {
           var msg = JSON.parse(ev.data);
+          if (pendingAuth) {
+            if (msg.type === 'auth_ok') { pendingAuth = false; remoteSendJson(ws, { cmd: 'list' }); return; }
+            if (msg.type === 'error') { try { ws.close(); } catch (e) {} reject(new Error(authFailureMessage(msg))); return; }
+            return;
+          }
           if (msg.type === 'device_list') { try { ws.close(); } catch (e) {} resolve(msg.devices || []); }
           else if (msg.type === 'error') { try { ws.close(); } catch (e) {} reject(new Error(msg.message || 'Backend error')); }
         } catch (err) { try { ws.close(); } catch (e) {} reject(new Error('Invalid backend response')); }
@@ -314,17 +344,28 @@
 
   function openRemoteDevice(url, vendorId, productId, onClosed) {
     return new Promise(function (resolve, reject) {
-      var ws;
+      var ws, pendingAuth = false;
       try { ws = new WebSocket(url); } catch (e) { reject(new Error(friendlyWsError(e, url))); return; }
       var timeout = setTimeout(function () { try { ws.close(); } catch (e) {} reject(new Error('Connection timeout')); }, OPEN_TIMEOUT_MS);
 
       ws.onopen = function () {
         clearTimeout(timeout);
-        remoteSendJson(ws, { cmd: 'open', vendorId: vendorId, productId: productId });
+        var auth = remoteAuthCommand();
+        if (auth) { pendingAuth = true; remoteSendJson(ws, auth); }
+        else remoteSendJson(ws, { cmd: 'open', vendorId: vendorId, productId: productId });
       };
       ws.onmessage = function (ev) {
         var msg;
         try { msg = JSON.parse(ev.data); } catch (err) { return; }
+        if (pendingAuth) {
+          if (msg.type === 'auth_ok') {
+            pendingAuth = false;
+            remoteSendJson(ws, { cmd: 'open', vendorId: vendorId, productId: productId });
+            return;
+          }
+          if (msg.type === 'error') { try { ws.close(); } catch (e) {} reject(new Error(authFailureMessage(msg))); return; }
+          return;
+        }
         if (msg.type === 'opened') {
           var dev = new RemoteHIDDevice(
             msg.vendorId !== undefined ? msg.vendorId : vendorId,
@@ -355,6 +396,10 @@
   var state = {
     mode: (function () { try { return localStorage.getItem(CONN_MODE_KEY) === 'remote' ? 'remote' : 'local'; } catch (e) { return 'local'; } })(),
     url: (function () { try { return localStorage.getItem(REMOTE_URL_KEY) || DEFAULT_REMOTE_URL; } catch (e) { return DEFAULT_REMOTE_URL; } })(),
+    /* Optional access control (hidws >= 1.3.0): empty = open server. */
+    authToken: (function () { try { return localStorage.getItem(REMOTE_TOKEN_KEY) || ''; } catch (e) { return ''; } })(),
+    authUser: (function () { try { return localStorage.getItem(REMOTE_USER_KEY) || ''; } catch (e) { return ''; } })(),
+    authPassword: (function () { try { return localStorage.getItem(REMOTE_PASSWORD_KEY) || ''; } catch (e) { return ''; } })(),
     remoteDevice: null,
     deviceList: [],
     selectedVid: null,
@@ -546,6 +591,29 @@
     urlRow.appendChild(urlInput);
     urlRow.appendChild(listBtn);
 
+    /* Optional access control (hidws >= 1.3.0): token, or user+password. */
+    var authRow = makeElement('div', { class: 'wp-hidws-row' }, '');
+    var tokenInput = makeElement('input', { type: 'password', class: 'wp-hidws-token', spellcheck: 'false', placeholder: 'Token (optional)' }, '');
+    tokenInput.value = state.authToken;
+    var userInput = makeElement('input', { type: 'text', class: 'wp-hidws-user', spellcheck: 'false', placeholder: 'User (optional)' }, '');
+    userInput.value = state.authUser;
+    var passInput = makeElement('input', { type: 'password', class: 'wp-hidws-pass', spellcheck: 'false', placeholder: 'Password (optional)' }, '');
+    passInput.value = state.authPassword;
+    authRow.appendChild(tokenInput);
+    authRow.appendChild(userInput);
+    authRow.appendChild(passInput);
+    function saveAuthFromInputs() {
+      state.authToken = (tokenInput.value || '').trim();
+      state.authUser = (userInput.value || '').trim();
+      state.authPassword = passInput.value || '';
+      try { localStorage.setItem(REMOTE_TOKEN_KEY, state.authToken); } catch (e) {}
+      try { localStorage.setItem(REMOTE_USER_KEY, state.authUser); } catch (e) {}
+      try { localStorage.setItem(REMOTE_PASSWORD_KEY, state.authPassword); } catch (e) {}
+    }
+    tokenInput.addEventListener('change', saveAuthFromInputs);
+    userInput.addEventListener('change', saveAuthFromInputs);
+    passInput.addEventListener('change', saveAuthFromInputs);
+
     var selRow = makeElement('div', { class: 'wp-hidws-row' }, '');
     var sel = makeElement('select', { class: 'wp-hidws-select' }, '');
     selRow.appendChild(sel);
@@ -594,6 +662,7 @@
       var url = (urlInput.value || '').trim() || DEFAULT_REMOTE_URL;
       state.url = url;
       try { localStorage.setItem(REMOTE_URL_KEY, url); } catch (e) {}
+      saveAuthFromInputs();
       setStatus('Listing devices\u2026', 'working');
       listBtn.disabled = true;
       try {
@@ -631,6 +700,7 @@
       var url = (urlInput.value || '').trim() || DEFAULT_REMOTE_URL;
       state.url = url;
       try { localStorage.setItem(REMOTE_URL_KEY, url); } catch (e) {}
+      saveAuthFromInputs();
       setMode('remote');
       connectBtn.disabled = true;
       setStatus('Connecting via hidws\u2026', 'working');
