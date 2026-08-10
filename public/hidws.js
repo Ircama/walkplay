@@ -1268,7 +1268,7 @@
     '.wp-hidws-authhint { font-size:11px !important; color:#909399 !important; white-space:nowrap !important; }',
     '#wp-hidws-auth-overlay { position:fixed !important; inset:0 !important; z-index:2147483004 !important; background:rgba(0,0,0,.6) !important; display:none; align-items:center !important; justify-content:center !important; padding:24px !important; }',
     '#wp-hidws-auth-overlay.wp-hidws-open { display:flex; }',
-    '.wp-hidws-auth-modal { display:flex !important; flex-direction:column !important; gap:10px !important; width:min(340px, 100%) !important; background:#1f1f1f !important; color:#e5eaf3 !important; border:1px solid #3a3a3a !important; border-radius:10px !important; padding:16px !important; box-shadow:0 10px 30px rgba(0,0,0,.5) !important; }',
+    '.wp-hidws-auth-modal { display:flex !important; flex-direction:column !important; gap:10px !important; background:#1f1f1f !important; color:#e5eaf3 !important; border:1px solid #3a3a3a !important; border-radius:10px !important; padding:16px !important; box-shadow:0 10px 30px rgba(0,0,0,.5) !important; }',
     '.wp-hidws-auth-title { font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif !important; }',
     '.wp-hidws-auth-modal .wp-hidws-token, .wp-hidws-auth-modal .wp-hidws-user, .wp-hidws-auth-modal .wp-hidws-pass { flex:none !important; width:220px !important; max-width:100% !important; min-width:0 !important; margin-left:auto !important; margin-right:auto !important; }',
     '.wp-hidws-auth-actions { display:flex !important; justify-content:flex-end !important; gap:8px !important; }',
