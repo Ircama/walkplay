@@ -1,0 +1,35 @@
+[package]
+name = "walkplay"
+version = "0.1.1"
+edition = "2021"
+description = "Native Windows parametric-EQ controller for WalkPlay-based USB DAC dongles (Rust port of Ircama/walkplay)"
+license = "MIT"
+build = "build.rs"
+
+[[bin]]
+name = "WalkPlayEQ"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
+egui = "0.37"
+hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-native-basic-udev"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "x11"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

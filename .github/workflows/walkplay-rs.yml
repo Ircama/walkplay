@@ -1,0 +1,41 @@
+name: walkplay-rs windows build
+
+on:
+  push:
+    branches: [main]
+    paths: ["walkplay-rs/**", ".github/workflows/walkplay-rs.yml"]
+    tags: ["rs-v*"]
+  pull_request:
+    paths: ["walkplay-rs/**"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: walkplay-rs
+      - run: cargo test --release
+        working-directory: walkplay-rs
+      - run: cargo build --release
+        working-directory: walkplay-rs
+      - name: Build installer
+        run: |
+          choco install innosetup --no-progress -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" walkplay-rs\installer\WalkPlayEQ.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WalkPlayEQ-windows-x64
+          path: |
+            walkplay-rs/target/release/WalkPlayEQ.exe
+            walkplay-rs/installer/Output/*.exe
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/rs-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            walkplay-rs/target/release/WalkPlayEQ.exe
+            walkplay-rs/installer/Output/*.exe

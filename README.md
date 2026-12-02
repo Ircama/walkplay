@@ -48,3 +48,7 @@ The connection mode and backend URL persist in `localStorage` (`walkplay_conn_mo
 ## License
 
 The original WalkPlay web application and its assets are © their respective owners. This repository only vendors them for offline testing / study purposes; do not redistribute commercially.
+
+## Native Windows app (Rust)
+
+`walkplay-rs/` contains a native Rust port for Windows 11: an 8-band parametric EQ for CB-family WalkPlay dongles that talks to the device over USB HID, with no browser needed. See [walkplay-rs/README.md](walkplay-rs/README.md).
